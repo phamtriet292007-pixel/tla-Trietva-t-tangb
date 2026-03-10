@@ -1,0 +1,174 @@
+import random
+from math import sin, cos, pi
+from tkinter import *
+
+# ==========================================
+# Cấu hình hệ thống
+# ==========================================
+CANVAS_WIDTH = 800       
+CANVAS_HEIGHT = 600
+CANVAS_CENTER_X = CANVAS_WIDTH / 2
+CANVAS_CENTER_Y = CANVAS_HEIGHT / 2
+IMAGE_ENLARGE = 150       
+
+HEART_COLOR = "#ff2d55"    
+GLOW_COLOR = "#ffffff"     
+RAIN_HEART_COLOR = "#ff8fa3" 
+
+GATHER_STEPS = 80          
+WAIT_TIME = 25             
+ROTATION_SPEED = 0.05      
+
+# Tăng thêm 10 hạt (Tổng khoảng 22 hạt cho tự nhiên)
+NUM_RAIN_HEARTS = 22        
+RAIN_SIZE_MIN = 18          
+RAIN_SIZE_MAX = 26          
+
+class HeartRain:
+    def __init__(self, canvas_width, canvas_height):
+        self.canvas_width = canvas_width
+        self.canvas_height = canvas_height
+        self.reset(init=True)
+
+    def reset(self, init=False):
+        # Vị trí ngang ngẫu nhiên rộng hơn
+        self.x_base = random.uniform(50, self.canvas_width - 50)
+        self.x = self.x_base
+        
+        # Tạo cảm giác rơi liên tục bằng cách rải Y ngẫu nhiên rất xa
+        if init:
+            self.y = random.uniform(-800, 0) 
+        else:
+            self.y = random.uniform(-300, -50)
+            
+        # Tốc độ rơi khác nhau tạo sự so le tự nhiên
+        self.speed = random.uniform(1.2, 3.0) 
+        self.size = random.randint(RAIN_SIZE_MIN, RAIN_SIZE_MAX)
+        
+        # Các tham số toán học để tạo chuyển động "lá rơi"
+        self.phase = random.uniform(0, 2 * pi) 
+        self.amplitude = random.uniform(60, 120) 
+        self.wave_freq = random.uniform(0.01, 0.02) # Độ nhanh của nhịp lắc
+
+    def update(self):
+        self.y += self.speed
+        # Công thức toán học giúp trái tim lướt đi mềm mại hơn
+        self.x = self.x_base + sin(self.y * self.wave_freq + self.phase) * self.amplitude
+        
+        # Reset khi rơi quá đáy
+        if self.y > self.canvas_height + 50:
+            self.reset()
+
+    def draw(self, render_canvas):
+        # Vẽ trái tim thanh mảnh với font chữ lãng mạn
+        render_canvas.create_text(
+            self.x, self.y, 
+            text="♥", 
+            fill=RAIN_HEART_COLOR, 
+            font=("Times New Roman", self.size, "italic")
+        )
+
+class UltimateHeart:
+    def __init__(self):
+        self._points_3d = []  
+        self._trajectories = [] 
+        self.num_points = 5000 # Trái tim to 5000 hạt
+        self.rain_hearts = []
+        self.rain_initialized = False 
+        self.build()
+
+    def build(self):
+        count = 0
+        while count < self.num_points:
+            x = random.uniform(-1.5, 1.5)
+            y = random.uniform(-1.5, 1.5)
+            z = random.uniform(-1.5, 1.5)
+            expr = (x**2 + (9/4)*(y**2) + z**2 - 1)**3 - (x**2)*(z**3) - (9/80)*(y**2)*(z**3)
+            
+            if expr <= 0:
+                final_x = x * IMAGE_ENLARGE
+                final_y = -z * IMAGE_ENLARGE 
+                final_z = y * IMAGE_ENLARGE 
+                self._points_3d.append({
+                    'pos': (final_x, final_y, final_z),
+                    'size': random.randint(1, 2),
+                    'is_sparkle': random.random() > 0.97
+                })
+                angle = random.uniform(0, 2 * pi)
+                dist = random.uniform(700, 1100)
+                self._trajectories.append({
+                    'start': (dist * cos(angle), dist * sin(angle), random.uniform(-150, 150)),
+                    'bias': random.uniform(3.0, 5.0)
+                })
+                count += 1
+
+    def get_color(self, z_val, is_sparkle):
+        if is_sparkle and random.random() > 0.7:
+            return GLOW_COLOR
+        brightness = int(215 + max(-100, min(100, z_val)) * 0.3)
+        return f'#{max(0,min(255,brightness)):02x}2045'
+
+    def render(self, render_canvas, frame_idx):
+        render_canvas.delete('all')
+        
+        # --- GIAI ĐOẠN 1: HỘI TỤ ---
+        if frame_idx <= GATHER_STEPS:
+            progress = frame_idx / GATHER_STEPS
+            for i, pt in enumerate(self._points_3d):
+                target_x, target_y, target_z = pt['pos']
+                start_x, start_y, start_z = self._trajectories[i]['start']
+                p = 1 - (1 - progress)**self._trajectories[i]['bias']
+                curr_x = start_x + (target_x - start_x) * p
+                curr_y = start_y + (target_y - start_y) * p
+                
+                color = GLOW_COLOR if pt['is_sparkle'] else HEART_COLOR
+                render_canvas.create_rectangle(
+                    curr_x + CANVAS_CENTER_X, curr_y + CANVAS_CENTER_Y,
+                    curr_x + CANVAS_CENTER_X + pt['size'], curr_y + CANVAS_CENTER_Y + pt['size'],
+                    width=0, fill=color
+                )
+            return WAIT_TIME
+            
+        # --- GIAI ĐOẠN 2: XOAY & MƯA RƠI TỰ NHIÊN ---
+        else:
+            if not self.rain_initialized:
+                for _ in range(NUM_RAIN_HEARTS):
+                    self.rain_hearts.append(HeartRain(CANVAS_WIDTH, CANVAS_HEIGHT))
+                self.rain_initialized = True
+
+            # Vẽ lớp mưa nền
+            for rain_heart in self.rain_hearts:
+                rain_heart.update()
+                rain_heart.draw(render_canvas)
+
+            angle = (frame_idx - GATHER_STEPS) * ROTATION_SPEED
+            rotated_points = []
+            for pt in self._points_3d:
+                rx = pt['pos'][0] * cos(angle) + pt['pos'][2] * sin(angle)
+                rz = -pt['pos'][0] * sin(angle) + pt['pos'][2] * cos(angle)
+                rotated_points.append((rx, pt['pos'][1], rz, pt['is_sparkle'], pt['size']))
+            
+            # Painter's Algorithm: Vẽ từ xa đến gần
+            rotated_points.sort(key=lambda p: p[2])
+            for rx, ry, rz, is_sparkle, size_base in rotated_points:
+                color = self.get_color(rz, is_sparkle)
+                size = size_base + 1 if rz > 65 else size_base
+                render_canvas.create_rectangle(
+                    rx + CANVAS_CENTER_X, ry + CANVAS_CENTER_Y,
+                    rx + CANVAS_CENTER_X + size, ry + CANVAS_CENTER_Y + size,
+                    width=0, fill=color
+                )
+            return WAIT_TIME
+
+def draw(main: Tk, canvas: Canvas, heart: UltimateHeart, frame=0):
+    wait = heart.render(canvas, frame)
+    main.after(wait, draw, main, canvas, heart, frame + 1)
+
+if __name__ == '__main__':
+    root = Tk()
+    root.title("t là Triết và t tặng b")
+    cvs = Canvas(root, bg='black', height=600, width=800)
+    cvs.pack()
+    heart_obj = UltimateHeart()
+    draw(root, cvs, heart_obj)
+    root.mainloop()
